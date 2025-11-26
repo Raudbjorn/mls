@@ -1676,10 +1676,16 @@ async fn handle_embedders_keys(app: &mut App, key: KeyEvent) {
         KeyCode::Char('d') => {
             // Delete selected embedder
             if !app.embedders_component.embedders.is_empty() {
-                app.embedders_component
+                match app.embedders_component
                     .remove_embedder(app.embedders_component.selected_embedder_idx)
-                    .await;
-                app.set_status("Embedder removed".to_string(), MessageLevel::Success);
+                    .await {
+                    Ok(_) => {
+                        app.set_status("Embedder removed".to_string(), MessageLevel::Success);
+                    }
+                    Err(e) => {
+                        app.set_status(format!("Failed to remove embedder: {}", e), MessageLevel::Error);
+                    }
+                }
             }
         }
         KeyCode::Enter => {
