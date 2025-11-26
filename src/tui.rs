@@ -353,36 +353,59 @@ fn draw_search(f: &mut Frame, app: &App, area: Rect) {
 
     f.render_widget(input_widget, chunks[0]);
 
-    // Hybrid search options
-    let hybrid_info = if app.search_component.hybrid_enabled {
+    // Hybrid search and multimodal options
+    let mut ai_info_lines = Vec::new();
+
+    // Hybrid search line
+    let hybrid_line = if app.search_component.hybrid_enabled {
         format!(
-            "🔍 Hybrid Search ON | Embedder: {} | Semantic: {:.0}% | Press 'h' to toggle, '['/']' to adjust",
+            "🔍 Hybrid: ON | Embedder: {} | Semantic: {:.0}% | 'h' toggle, '['/']' adjust",
             app.search_component.selected_embedder.as_deref().unwrap_or("none"),
             app.search_component.semantic_ratio * 100.0
         )
     } else {
-        "🔍 Hybrid Search OFF | Press 'h' to enable AI-powered search".to_string()
+        "🔍 Hybrid: OFF | Press 'h' to enable".to_string()
     };
+    ai_info_lines.push(Line::from(hybrid_line));
 
-    let hybrid_widget = Paragraph::new(hybrid_info)
+    // Multimodal line
+    let multimodal_line = if app.search_component.multimodal_enabled {
+        if let Some(ref path) = app.search_component.image_path {
+            format!(
+                "📸 Image: {} | Press 'c' to clear",
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("???")
+            )
+        } else {
+            "📸 Multimodal: ON | Press 'm' to select image".to_string()
+        }
+    } else {
+        "📸 Multimodal: OFF | Press 'm' to select image".to_string()
+    };
+    ai_info_lines.push(Line::from(multimodal_line));
+
+    let has_ai_features = app.search_component.hybrid_enabled || app.search_component.multimodal_enabled;
+
+    let ai_options_widget = Paragraph::new(ai_info_lines)
         .block(
             Block::default()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::default().fg(if app.search_component.hybrid_enabled {
+                .border_style(Style::default().fg(if has_ai_features {
                     colors::MEILI_GREEN
                 } else {
                     colors::MEILI_GRAY
                 }))
                 .style(Style::default().bg(colors::MEILI_DARKER)),
         )
-        .style(Style::default().fg(if app.search_component.hybrid_enabled {
+        .style(Style::default().fg(if has_ai_features {
             colors::MEILI_WHITE
         } else {
             colors::MEILI_GRAY
         }));
 
-    f.render_widget(hybrid_widget, chunks[1]);
+    f.render_widget(ai_options_widget, chunks[1]);
 
     // Results area
     use ratatui::widgets::{List, ListItem};
@@ -453,6 +476,109 @@ fn draw_search(f: &mut Frame, app: &App, area: Rect) {
     );
 
     f.render_widget(results_widget, chunks[2]);
+
+    // Draw file picker dialog if active
+    if app.search_component.show_file_picker {
+        draw_file_picker_dialog(f, app);
+    }
+}
+
+/// Draw the file picker dialog for multimodal search
+fn draw_file_picker_dialog(f: &mut Frame, app: &App) {
+    use ratatui::widgets::{List, ListItem};
+
+    let area = centered_rect(70, 70, f.area());
+
+    // Build file list
+    let picker = &app.search_component.file_picker;
+
+    let title = format!(
+        " Select Image File - {} ",
+        picker.current_path
+    );
+
+    let items: Vec<ListItem> = if picker.files.is_empty() {
+        vec![ListItem::new("No image files found in this directory")]
+    } else {
+        picker
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, path)| {
+                let filename = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("???");
+
+                let style = if i == picker.selected_idx {
+                    Style::default()
+                        .fg(colors::MEILI_WHITE)
+                        .bg(colors::MEILI_PINK)
+                } else {
+                    Style::default().fg(colors::MEILI_WHITE)
+                };
+
+                ListItem::new(filename).style(style)
+            })
+            .collect()
+    };
+
+    let mut help_lines = vec![
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("↑/↓", Style::default().fg(colors::MEILI_PINK)),
+            Span::raw(" - Navigate  "),
+            Span::styled("Enter", Style::default().fg(colors::MEILI_GREEN)),
+            Span::raw(" - Select  "),
+            Span::styled("Esc", Style::default().fg(colors::MEILI_RED)),
+            Span::raw(" - Cancel"),
+        ]),
+    ];
+
+    // Show current selection info
+    if let Some(ref path) = picker.selected_file {
+        help_lines.insert(
+            0,
+            Line::from(vec![
+                Span::styled("Previously selected: ", Style::default().fg(colors::MEILI_GRAY)),
+                Span::styled(
+                    path.file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("???"),
+                    Style::default().fg(colors::MEILI_WHITE),
+                ),
+            ]),
+        );
+    }
+
+    let file_list = List::new(items).block(
+        Block::default()
+            .title(title)
+            .title_style(
+                Style::default()
+                    .fg(colors::MEILI_PINK)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(colors::MEILI_PINK))
+            .style(Style::default().bg(colors::MEILI_DARKER)),
+    );
+
+    let help_text = Paragraph::new(help_lines)
+        .block(Block::default().style(Style::default().bg(colors::MEILI_DARKER)))
+        .style(Style::default().fg(colors::MEILI_WHITE))
+        .alignment(Alignment::Center);
+
+    // Split the dialog area into file list and help
+    let dialog_chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(0), Constraint::Length(3)])
+        .split(area);
+
+    f.render_widget(Clear, area);
+    f.render_widget(file_list, dialog_chunks[0]);
+    f.render_widget(help_text, dialog_chunks[1]);
 }
 
 /// Draw the indexes screen
@@ -835,6 +961,61 @@ async fn handle_dashboard_keys(app: &mut App, key: KeyEvent) {
 }
 
 async fn handle_search_keys(app: &mut App, key: KeyEvent) {
+    // If file picker is showing, handle file picker keys
+    if app.search_component.show_file_picker {
+        match key.code {
+            KeyCode::Esc => {
+                app.search_component.show_file_picker = false;
+                app.exit_edit_mode();
+                app.set_status("Cancelled image selection".to_string(), MessageLevel::Info);
+                return;
+            }
+            KeyCode::Enter => {
+                // Select the file and close picker
+                app.search_component.file_picker.select_file();
+                if let Some(ref path) = app.search_component.file_picker.selected_file {
+                    let path_clone = path.clone();
+                    app.search_component.image_path = Some(path_clone.clone());
+                    app.search_component.multimodal_enabled = true;
+
+                    // Encode the image
+                    match app.search_component.encode_image() {
+                        Ok(_) => {
+                            app.set_status(
+                                format!("Image selected: {}", path_clone.display()),
+                                MessageLevel::Success,
+                            );
+                        }
+                        Err(e) => {
+                            app.set_status(
+                                format!("Failed to encode image: {}", e),
+                                MessageLevel::Error,
+                            );
+                        }
+                    }
+                }
+                app.search_component.show_file_picker = false;
+                app.exit_edit_mode();
+                return;
+            }
+            KeyCode::Up => {
+                if app.search_component.file_picker.selected_idx > 0 {
+                    app.search_component.file_picker.selected_idx -= 1;
+                }
+                return;
+            }
+            KeyCode::Down => {
+                if app.search_component.file_picker.selected_idx
+                    < app.search_component.file_picker.files.len().saturating_sub(1)
+                {
+                    app.search_component.file_picker.selected_idx += 1;
+                }
+                return;
+            }
+            _ => return,
+        }
+    }
+
     match app.input_mode {
         InputMode::Normal => {
             match key.code {
@@ -844,6 +1025,23 @@ async fn handle_search_keys(app: &mut App, key: KeyEvent) {
                 KeyCode::Char('r') => {
                     app.search_component.refresh().await;
                     app.set_status("Search refreshed".to_string(), MessageLevel::Success);
+                }
+                KeyCode::Char('m') => {
+                    // Toggle file picker for multimodal search
+                    app.search_component.show_file_picker = true;
+                    app.search_component.file_picker.load_current_directory();
+                    app.enter_edit_mode();
+                    app.set_status(
+                        "Select an image file for multimodal search".to_string(),
+                        MessageLevel::Info,
+                    );
+                }
+                KeyCode::Char('c') => {
+                    // Clear selected image
+                    if app.search_component.multimodal_enabled {
+                        app.search_component.clear_image();
+                        app.set_status("Image cleared".to_string(), MessageLevel::Info);
+                    }
                 }
                 KeyCode::Char('h') => {
                     // Toggle hybrid search
