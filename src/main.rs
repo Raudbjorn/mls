@@ -94,6 +94,7 @@ async fn main() -> Result<()> {
             retrieve_vectors,
             show_ranking_score,
             ranking_score_threshold,
+            image,
         }) => {
             // Execute search with AI-enhanced parameters
             execute_search(
@@ -112,6 +113,7 @@ async fn main() -> Result<()> {
                 *retrieve_vectors,
                 *show_ranking_score,
                 *ranking_score_threshold,
+                image.as_deref(),
                 &args.output,
             )
             .await
@@ -284,6 +286,7 @@ async fn execute_search(
     retrieve_vectors: bool,
     show_ranking_score: bool,
     ranking_score_threshold: Option<f32>,
+    image: Option<&str>,
     output: &OutputFormat,
 ) -> Result<()> {
     let client = meilisearch_sdk::client::Client::new(&config.host, config.master_key.as_deref())?;
@@ -292,7 +295,7 @@ async fn execute_search(
     let index = client.index(index);
 
     // For AI features, we need to use raw HTTP requests since SDK doesn't support all parameters
-    if hybrid || vector.is_some() || retrieve_vectors || ranking_score_threshold.is_some() {
+    if hybrid || vector.is_some() || retrieve_vectors || ranking_score_threshold.is_some() || image.is_some() {
         return execute_ai_search(
             config,
             index_name,
@@ -309,6 +312,7 @@ async fn execute_search(
             retrieve_vectors,
             show_ranking_score,
             ranking_score_threshold,
+            image,
             output,
         )
         .await;
@@ -393,6 +397,7 @@ async fn execute_ai_search(
     retrieve_vectors: bool,
     show_ranking_score: bool,
     ranking_score_threshold: Option<f32>,
+    image: Option<&str>,
     output: &OutputFormat,
 ) -> Result<()> {
     // Build search request JSON
@@ -446,6 +451,17 @@ async fn execute_ai_search(
 
     if let Some(threshold) = ranking_score_threshold {
         search_body["rankingScoreThreshold"] = serde_json::json!(threshold);
+    }
+
+    // Add multimodal search (image)
+    if let Some(image_path) = image {
+        use base64::{Engine as _, engine::general_purpose};
+
+        // Read and encode the image
+        let image_data = std::fs::read(image_path)?;
+        let encoded = general_purpose::STANDARD.encode(&image_data);
+
+        search_body["image"] = serde_json::json!(encoded);
     }
 
     // Make HTTP request

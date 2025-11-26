@@ -107,6 +107,9 @@ pub enum Commands {
         /// Ranking score threshold (0.0-1.0)
         #[arg(long)]
         ranking_score_threshold: Option<f32>,
+        /// Image file path for multimodal search
+        #[arg(long)]
+        image: Option<String>,
     },
 
     /// Manage indexes
