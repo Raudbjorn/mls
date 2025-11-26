@@ -156,7 +156,6 @@ impl App {
             current_screen: Screen::Dashboard,
             previous_screen: None,
             client: client.clone(),
-            config,
             tx: tx.clone(),
             rx: Some(rx),
             dashboard: Dashboard::new(client.clone()),
@@ -164,10 +163,15 @@ impl App {
             indexes_component: IndexesComponent::new(client.clone()),
             tasks_component: TasksComponent::new(client.clone()),
             settings_component: SettingsComponent::new(client.clone()),
-            embedders_component: EmbeddersComponent::new(client.clone()),
+            embedders_component: EmbeddersComponent::with_config(
+                client.clone(),
+                config.host.clone(),
+                config.master_key.clone(),
+            ),
             status_message: None,
             show_help: false,
             input_mode: InputMode::Normal,
+            config,
         })
     }
 
@@ -596,12 +600,14 @@ pub mod components {
 
     pub mod embedders {
         use super::*;
+        use serde::{Deserialize, Serialize};
 
-        #[derive(Debug, Clone)]
+        #[derive(Debug, Clone, Serialize, Deserialize)]
         pub struct EmbedderConfig {
             pub name: String,
             pub source: String,
             pub model: Option<String>,
+            #[serde(skip)]
             pub api_key_set: bool,
             pub document_template: Option<String>,
             pub dimensions: Option<usize>,
@@ -673,6 +679,7 @@ pub mod components {
             }
         }
 
+        #[derive(Clone)]
         pub struct AddEmbedderDialog {
             pub name: String,
             pub source: EmbedderSource,
@@ -771,6 +778,8 @@ pub mod components {
 
         pub struct EmbeddersComponent {
             client: Arc<Client>,
+            host: String,
+            master_key: Option<String>,
             pub available_indexes: Vec<String>,
             pub selected_index: Option<String>,
             pub selected_index_idx: usize,
@@ -789,6 +798,27 @@ pub mod components {
             pub fn new(client: Arc<Client>) -> Self {
                 Self {
                     client,
+                    host: String::new(),
+                    master_key: None,
+                    available_indexes: Vec::new(),
+                    selected_index: None,
+                    selected_index_idx: 0,
+                    embedders: Vec::new(),
+                    selected_embedder_idx: 0,
+                    show_add_dialog: false,
+                    add_dialog: AddEmbedderDialog::new(),
+                    show_details: false,
+                    embedder_details: None,
+                    hybrid_enabled: false,
+                    semantic_ratio: 0.5,
+                }
+            }
+
+            pub fn with_config(client: Arc<Client>, host: String, master_key: Option<String>) -> Self {
+                Self {
+                    client,
+                    host,
+                    master_key,
                     available_indexes: Vec::new(),
                     selected_index: None,
                     selected_index_idx: 0,
@@ -824,25 +854,60 @@ pub mod components {
             }
 
             pub async fn fetch_embedders(&mut self, index_name: &str) {
-                let index = self.client.index(index_name);
+                self.embedders.clear();
 
-                // Get embedders settings - this would need proper API support
-                // For now, we'll use a workaround
-                if let Ok(_settings) = index.get_settings().await {
-                    // Try to extract embedders from settings
-                    // This is a placeholder - actual implementation would use proper embedder API
-                    self.embedders.clear();
-
-                    // Add example embedders for demonstration
-                    self.embedders.push(EmbedderConfig {
-                        name: "default".to_string(),
-                        source: "openAi".to_string(),
-                        model: Some("text-embedding-3-small".to_string()),
-                        api_key_set: false,
-                        document_template: Some("{{doc}}".to_string()),
-                        dimensions: Some(1536),
-                    });
+                // Use HTTP API to fetch embedders directly
+                if self.host.is_empty() {
+                    return;
                 }
+
+                let url = format!("{}/indexes/{}/settings/embedders", self.host, index_name);
+                let client = reqwest::Client::new();
+                let mut req = client.get(&url);
+
+                if let Some(ref key) = self.master_key {
+                    req = req.header("Authorization", format!("Bearer {}", key));
+                }
+
+                match req.send().await {
+                    Ok(response) => {
+                        if response.status().is_success() {
+                            if let Ok(embedders_map) = response.json::<std::collections::HashMap<String, serde_json::Value>>().await {
+                                for (name, config) in embedders_map {
+                                    if let Some(embedder) = Self::parse_embedder_config(name, config) {
+                                        self.embedders.push(embedder);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        // Failed to fetch, keep list empty
+                    }
+                }
+            }
+
+            fn parse_embedder_config(name: String, config: serde_json::Value) -> Option<EmbedderConfig> {
+                let source = config.get("source")?.as_str()?.to_string();
+                let model = config.get("model").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let document_template = config.get("documentTemplate")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                let dimensions = config.get("dimensions")
+                    .and_then(|v| v.as_u64())
+                    .map(|d| d as usize);
+
+                // Check if API key is set (it will be present but not show the value)
+                let api_key_set = config.get("apiKey").is_some();
+
+                Some(EmbedderConfig {
+                    name,
+                    source,
+                    model,
+                    api_key_set,
+                    document_template,
+                    dimensions,
+                })
             }
 
             pub async fn select_index(&mut self, idx: usize) {
@@ -857,16 +922,111 @@ pub mod components {
                 }
             }
 
-            pub async fn add_embedder(&mut self, config: EmbedderConfig) {
-                // This would call the API to add an embedder
-                // For now, just add to local list
-                self.embedders.push(config);
+            pub async fn add_embedder(&mut self, dialog: &AddEmbedderDialog) -> Result<(), String> {
+                if self.host.is_empty() {
+                    return Err("Host not configured".to_string());
+                }
+
+                let index_name = match &self.selected_index {
+                    Some(name) => name.clone(),
+                    None => return Err("No index selected".to_string()),
+                };
+
+                // Build embedder configuration JSON
+                let mut embedder_config = serde_json::json!({
+                    "source": dialog.source.as_str(),
+                });
+
+                if !dialog.model.is_empty() {
+                    embedder_config["model"] = serde_json::Value::String(dialog.model.clone());
+                }
+
+                if !dialog.api_key.is_empty() {
+                    embedder_config["apiKey"] = serde_json::Value::String(dialog.api_key.clone());
+                }
+
+                if !dialog.document_template.is_empty() {
+                    embedder_config["documentTemplate"] = serde_json::Value::String(dialog.document_template.clone());
+                }
+
+                if let Ok(dims) = dialog.dimensions.parse::<usize>() {
+                    embedder_config["dimensions"] = serde_json::Value::Number(dims.into());
+                }
+
+                if matches!(dialog.source, EmbedderSource::Rest) && !dialog.rest_url.is_empty() {
+                    embedder_config["url"] = serde_json::Value::String(dialog.rest_url.clone());
+                }
+
+                // Update settings with new embedder
+                let settings_update = serde_json::json!({
+                    "embedders": {
+                        dialog.name.clone(): embedder_config
+                    }
+                });
+
+                let url = format!("{}/indexes/{}/settings", self.host, &index_name);
+                let client = reqwest::Client::new();
+                let mut req = client.patch(&url).json(&settings_update);
+
+                if let Some(ref key) = self.master_key {
+                    req = req.header("Authorization", format!("Bearer {}", key));
+                }
+
+                match req.send().await {
+                    Ok(response) => {
+                        if response.status().is_success() {
+                            // Refresh embedders list
+                            self.fetch_embedders(&index_name).await;
+                            Ok(())
+                        } else {
+                            Err(format!("API error: {}", response.status()))
+                        }
+                    }
+                    Err(e) => Err(format!("Request failed: {}", e)),
+                }
             }
 
-            pub async fn remove_embedder(&mut self, idx: usize) {
-                if idx < self.embedders.len() {
-                    self.embedders.remove(idx);
-                    // This would call the API to remove the embedder
+            pub async fn remove_embedder(&mut self, idx: usize) -> Result<(), String> {
+                if idx >= self.embedders.len() {
+                    return Err("Invalid embedder index".to_string());
+                }
+
+                if self.host.is_empty() {
+                    return Err("Host not configured".to_string());
+                }
+
+                let Some(ref index_name) = self.selected_index else {
+                    return Err("No index selected".to_string());
+                };
+
+                let embedder_name = &self.embedders[idx].name;
+
+                // To remove an embedder, we set it to null in the settings
+                let settings_update = serde_json::json!({
+                    "embedders": {
+                        embedder_name: serde_json::Value::Null
+                    }
+                });
+
+                let url = format!("{}/indexes/{}/settings", self.host, index_name);
+                let client = reqwest::Client::new();
+                let mut req = client.patch(&url).json(&settings_update);
+
+                if let Some(ref key) = self.master_key {
+                    req = req.header("Authorization", format!("Bearer {}", key));
+                }
+
+                match req.send().await {
+                    Ok(response) => {
+                        if response.status().is_success() {
+                            // Remove locally
+                            self.embedders.remove(idx);
+                            Ok(())
+                        } else {
+                            Err(format!("API error: {}", response.status()))
+                        }
+                    }
+                    Err(e) => Err(format!("Request failed: {}", e)),
                 }
             }
         }

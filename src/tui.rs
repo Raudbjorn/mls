@@ -1407,16 +1407,18 @@ async fn handle_embedders_keys(app: &mut App, key: KeyEvent) {
             }
             KeyCode::Enter => {
                 // Save the embedder
-                let config = app.embedders_component.add_dialog.to_config();
-                app.embedders_component.add_embedder(config.clone()).await;
+                match app.embedders_component.add_embedder(&app.embedders_component.add_dialog.clone()).await {
+                    Ok(_) => {
+                        app.set_status("Embedder added successfully".to_string(), crate::app::MessageLevel::Success);
+                    }
+                    Err(e) => {
+                        app.set_status(format!("Failed to add embedder: {}", e), crate::app::MessageLevel::Error);
+                    }
+                }
                 app.embedders_component.show_add_dialog = false;
                 app.exit_edit_mode();
                 app.embedders_component.add_dialog =
                     crate::app::components::embedders::AddEmbedderDialog::new();
-                app.set_status(
-                    format!("Added embedder '{}'", config.name),
-                    MessageLevel::Success,
-                );
                 return;
             }
             KeyCode::Tab => {
