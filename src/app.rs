@@ -352,6 +352,7 @@ pub mod components {
 
     pub mod search {
         use super::*;
+        use std::path::PathBuf;
 
         pub struct SearchComponent {
             client: Arc<Client>,
@@ -363,6 +364,60 @@ pub mod components {
             pub hybrid_enabled: bool,
             pub selected_embedder: Option<String>,
             pub semantic_ratio: f32,
+            // Multimodal search settings
+            pub multimodal_enabled: bool,
+            pub image_path: Option<PathBuf>,
+            pub image_base64: Option<String>,
+            pub show_file_picker: bool,
+            pub file_picker: FilePickerDialog,
+        }
+
+        pub struct FilePickerDialog {
+            pub current_path: String,
+            pub selected_file: Option<PathBuf>,
+            pub files: Vec<PathBuf>,
+            pub selected_idx: usize,
+        }
+
+        impl FilePickerDialog {
+            pub fn new() -> Self {
+                Self {
+                    current_path: std::env::current_dir()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string(),
+                    selected_file: None,
+                    files: Vec::new(),
+                    selected_idx: 0,
+                }
+            }
+
+            pub fn load_current_directory(&mut self) {
+                self.files.clear();
+                if let Ok(entries) = std::fs::read_dir(&self.current_path) {
+                    for entry in entries.flatten() {
+                        if let Ok(metadata) = entry.metadata() {
+                            // Only show files, not directories for now
+                            if metadata.is_file() {
+                                if let Some(ext) = entry.path().extension() {
+                                    // Only show image files
+                                    let ext_str = ext.to_string_lossy().to_lowercase();
+                                    if matches!(ext_str.as_str(), "jpg" | "jpeg" | "png" | "gif" | "webp") {
+                                        self.files.push(entry.path());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                self.files.sort();
+            }
+
+            pub fn select_file(&mut self) {
+                if self.selected_idx < self.files.len() {
+                    self.selected_file = Some(self.files[self.selected_idx].clone());
+                }
+            }
         }
 
         impl SearchComponent {
@@ -376,7 +431,36 @@ pub mod components {
                     hybrid_enabled: false,
                     selected_embedder: None,
                     semantic_ratio: 0.5,
+                    multimodal_enabled: false,
+                    image_path: None,
+                    image_base64: None,
+                    show_file_picker: false,
+                    file_picker: FilePickerDialog::new(),
                 }
+            }
+
+            pub fn encode_image(&mut self) -> Result<(), String> {
+                use base64::{Engine as _, engine::general_purpose};
+
+                let Some(ref path) = self.image_path else {
+                    return Err("No image selected".to_string());
+                };
+
+                // Read the image file
+                let image_data = std::fs::read(path)
+                    .map_err(|e| format!("Failed to read image: {}", e))?;
+
+                // Encode to base64
+                let encoded = general_purpose::STANDARD.encode(&image_data);
+                self.image_base64 = Some(encoded);
+
+                Ok(())
+            }
+
+            pub fn clear_image(&mut self) {
+                self.image_path = None;
+                self.image_base64 = None;
+                self.multimodal_enabled = false;
             }
 
             pub async fn refresh(&mut self) {
