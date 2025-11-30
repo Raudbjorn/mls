@@ -327,14 +327,16 @@ export function createExtendedApiClient(client: MeiliSearch): ExtendedApiClient 
         if (typeof response === 'string') {
           return response.split('\n');
         }
-        // If response is not a string, try to convert it or return as is if it's already an array
-        if (Array.isArray(response)) {
-          return response.map(String);
+        if (Array.isArray(response) && response.every((line) => typeof line === 'string')) {
+          return response;
         }
-        return [String(response)];
+        throw new MlsApiError(
+          `Unexpected response type from /logs/stderr: ${Object.prototype.toString.call(response)}. ` +
+            'Expected a string (log lines separated by newlines) or an array of strings.'
+        );
       } catch (error) {
         handleApiError(error);
-        return []; // Unreachable but satisfies TS
+        return []; // Unreachable as handleApiError always throws, but required for TypeScript
       }
     },
 

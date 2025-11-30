@@ -9,7 +9,7 @@
     let query = $state('');
     let semanticRatio = $state(0.5);
     let rankingScoreThreshold = $state<number | null>(null);
-    let rankingScoreThresholdInput = $state<number | null>(null);
+    let rankingScoreThresholdInput = $state<number | null | undefined>(null);
     let embedder = $state('default');
     let filter = $state('');
     let facetsInput = $state('');
@@ -38,7 +38,16 @@
 
         // Convert string input to number or null
         // Use the input value directly since it's now a number
-        rankingScoreThreshold = rankingScoreThresholdInput;
+        if (rankingScoreThresholdInput !== null && rankingScoreThresholdInput !== undefined) {
+            if (rankingScoreThresholdInput < 0 || rankingScoreThresholdInput > 1) {
+                error = "Ranking score threshold must be between 0.0 and 1.0";
+                isSearching = false;
+                return;
+            }
+            rankingScoreThreshold = rankingScoreThresholdInput;
+        } else {
+            rankingScoreThreshold = null;
+        }
 
         try {
             const searchParams: any = {
@@ -63,7 +72,7 @@
 
             const response = await client.index(indexUid).search(query, searchParams);
             results = response.hits;
-            facetDistribution = response.facetDistribution;
+            facetDistribution = response.facetDistribution || null;
             searchTime = response.processingTimeMs;
         } catch (e: any) {
             error = e.message;
@@ -86,9 +95,10 @@
                 oninput={() => {
                     // Debounce search
                     if (timer) clearTimeout(timer);
-                    timer = setTimeout(search, 300);
+                    timer = setTimeout(search, 300) as unknown as number;
                 }}
                 class="search-input"
+                aria-label="Search query"
             />
             <button onclick={search} disabled={isSearching}>
                 {isSearching ? 'Searching...' : 'Search'}
@@ -97,8 +107,9 @@
 
         <div class="params-row">
             <div class="param-group">
-                <label>Semantic Ratio: {semanticRatio}</label>
+                <label for="semantic-ratio">Semantic Ratio: {semanticRatio}</label>
                 <input 
+                    id="semantic-ratio"
                     type="range" 
                     bind:value={semanticRatio} 
                     min="0" 
@@ -112,8 +123,9 @@
             </div>
 
             <div class="param-group">
-                <label>Ranking Score Threshold</label>
+                <label for="ranking-threshold">Ranking Score Threshold</label>
                 <input
+                    id="ranking-threshold"
                     type="number"
                     bind:value={rankingScoreThresholdInput}
                     min="0"
@@ -124,18 +136,18 @@
             </div>
 
             <div class="param-group">
-                <label>Embedder</label>
-                <input type="text" bind:value={embedder} placeholder="default" />
+                <label for="embedder-select">Embedder</label>
+                <input id="embedder-select" type="text" bind:value={embedder} placeholder="default" />
             </div>
 
             <div class="param-group full-width">
-                <label>Filter (e.g. "genres = 'Horror'")</label>
-                <input type="text" bind:value={filter} placeholder="Filter expression" />
+                <label for="filter-input">Filter (e.g. "genres = 'Horror'")</label>
+                <input id="filter-input" type="text" bind:value={filter} placeholder="Filter expression" />
             </div>
 
             <div class="param-group full-width">
-                <label>Facets (comma-separated, e.g. "genres, director")</label>
-                <input type="text" bind:value={facetsInput} placeholder="Attributes to facet" />
+                <label for="facets-input">Facets (comma-separated, e.g. "genres, director")</label>
+                <input id="facets-input" type="text" bind:value={facetsInput} placeholder="Attributes to facet" />
             </div>
         </div>
     </div>

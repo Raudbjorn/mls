@@ -58,7 +58,7 @@
                     {#if config.documentTemplate}
                         <div class="template-preview" title={config.documentTemplate}>
                             Template: {config.documentTemplate.length > 30
-                                ? config.documentTemplate.substring(0, 30) + '...'
+                                ? config.documentTemplate.substring(0, 27) + '...'
                                 : config.documentTemplate}
                         </div>
                     {/if}
@@ -72,13 +72,13 @@
         <h4>Add New Embedder</h4>
         
         <div class="form-group">
-            <label>Name (e.g. 'default', 'image')</label>
-            <input type="text" bind:value={newEmbedderName} placeholder="Embedder Name" />
+            <label for="embedder-name">Name (e.g. 'default', 'image')</label>
+            <input id="embedder-name" type="text" bind:value={newEmbedderName} placeholder="Embedder Name" />
         </div>
 
         <div class="form-group">
-            <label>Source</label>
-            <select bind:value={selectedSource}>
+            <label for="embedder-source">Source</label>
+            <select id="embedder-source" bind:value={selectedSource}>
                 {#each sources as source}
                     <option value={source}>{source}</option>
                 {/each}
@@ -87,32 +87,33 @@
 
         {#if selectedSource === 'openAi'}
             <div class="form-group">
-                <label>API Key (Optional if env var set)</label>
-                <input type="password" bind:value={apiKey} placeholder="sk-..." />
+                <label for="openai-key">API Key (Optional if env var set)</label>
+                <input id="openai-key" type="password" bind:value={apiKey} placeholder="sk-..." />
             </div>
             <div class="form-group">
-                <label>Model</label>
-                <input type="text" bind:value={model} placeholder="text-embedding-3-small" />
+                <label for="openai-model">Model</label>
+                <input id="openai-model" type="text" bind:value={model} placeholder="text-embedding-3-small" />
             </div>
         {/if}
 
         {#if selectedSource === 'huggingFace'}
             <div class="form-group">
-                <label>Model</label>
-                <input type="text" bind:value={model} placeholder="BAAI/bge-base-en-v1.5" />
+                <label for="hf-model">Model</label>
+                <input id="hf-model" type="text" bind:value={model} placeholder="BAAI/bge-base-en-v1.5" />
             </div>
         {/if}
         
         {#if selectedSource === 'userProvided'}
              <div class="form-group">
-                <label>Dimensions</label>
-                <input type="number" bind:value={dimensions} placeholder="e.g. 1536" />
+                <label for="embedder-dims">Dimensions</label>
+                <input id="embedder-dims" type="number" bind:value={dimensions} placeholder="e.g. 1536" />
             </div>
         {/if}
 
         <div class="form-group">
-            <label>Document Template (Optional)</label>
+            <label for="doc-template">Document Template (Optional)</label>
             <textarea
+                id="doc-template"
                 bind:value={documentTemplate}
                 placeholder="A document titled '[doc.title]'..."
                 rows="3"
@@ -120,7 +121,7 @@
             <p class="hint-small">Liquid template to format document for embedding.</p>
         </div>
 
-        <button on:click={addEmbedder} disabled={!newEmbedderName}>Add Embedder</button>
+        <button onclick={addEmbedder} disabled={!newEmbedderName}>Add Embedder</button>
     </div>
 </div>
 

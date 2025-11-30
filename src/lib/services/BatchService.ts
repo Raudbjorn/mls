@@ -200,13 +200,17 @@ export class BatchService {
               await this.taskService.waitForTask(task.taskUid);
             }
 
+            if (onBatchComplete) {
+              onBatchComplete(batchCount, task);
+            }
+
             yield task;
             batchCount++;
           } catch (error) {
             // Capture error but continue processing
             errors.push({ batchIndex: batchCount, error: error as Error });
-            if (options.onBatchError) {
-              options.onBatchError(batchCount, error as Error);
+            if (onBatchError) {
+              onBatchError(batchCount, error as Error);
             }
             batchCount++;
           }
